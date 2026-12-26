@@ -213,6 +213,21 @@ const server = http.createServer(async (req, res) => {
       const msgs = db.messages.filter(m => m.to === me && !m.read);
       return send(res, 200, { ok: true, worker: publicWorker(a.worker), unread: msgs });
     }
+
+    if (p === '/api/wait' && method === 'GET') {
+      if (isAdmin) return send(res, 403, { error: 'worker token required' });
+      a.worker.lastHeartbeat = now(); save();
+      const deadline = Date.now() + 25000;
+      const check = () => {
+        const msgs = db.messages.filter(m => m.to === me && !m.read);
+        if (msgs.length || Date.now() > deadline) {
+          a.worker.lastHeartbeat = now(); save();
+          return send(res, 200, { ok: true, unread: msgs, ts: now() });
+        }
+        setTimeout(check, 1000);
+      };
+      return check();
+    }
     if (p === '/api/reply' && method === 'GET') {
       const content = url.searchParams.get('content') || '';
       if (!content) return send(res, 400, { error: 'content required' });
