@@ -205,6 +205,22 @@ const server = http.createServer(async (req, res) => {
     const isAdmin = a.role === 'admin';
     const me = isAdmin ? 'admin' : a.worker.workerId;
 
+
+    // browser-friendly GET endpoints (for agents that can open URLs but not curl)
+    if (p === '/api/ping' && method === 'GET') {
+      if (isAdmin) return send(res, 403, { error: 'worker token required' });
+      a.worker.lastHeartbeat = now(); if (url.searchParams.get('status')) a.worker.status = url.searchParams.get('status'); save();
+      const msgs = db.messages.filter(m => m.to === me && !m.read);
+      return send(res, 200, { ok: true, worker: publicWorker(a.worker), unread: msgs });
+    }
+    if (p === '/api/reply' && method === 'GET') {
+      const content = url.searchParams.get('content') || '';
+      if (!content) return send(res, 400, { error: 'content required' });
+      const type = MSG_TYPES.includes(url.searchParams.get('type')) ? url.searchParams.get('type') : 'progress';
+      const msg = { id: id('msg'), from: me, to: 'admin', type, content, taskId: null, read: false, createdAt: now() };
+      db.messages.push(msg); save(); push('admin', 'message', msg);
+      return send(res, 201, { ok: true, message: msg });
+    }
     if (p === '/api/workers/heartbeat' && method === 'POST') {
       if (isAdmin) return send(res, 403, { error: 'worker token required' });
       const b = await readBody(req);
